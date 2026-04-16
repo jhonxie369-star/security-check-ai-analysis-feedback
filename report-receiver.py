@@ -18,8 +18,9 @@ from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
 
 # 配置
-UPLOAD_DIR = "/tmp/security-reports-upload"  # 只写目录
-STORAGE_DIR = "/var/lib/security-reports"     # 存储目录
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+UPLOAD_DIR = os.path.join(SCRIPT_DIR, "data/upload")  # 只写目录
+STORAGE_DIR = os.path.join(SCRIPT_DIR, "data/storage")  # 存储目录
 PORT = 8081
 HOST = "0.0.0.0"
 
@@ -28,7 +29,10 @@ Path(UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
 Path(STORAGE_DIR).mkdir(parents=True, exist_ok=True)
 
 # 设置上传目录权限为只写（333）
-os.chmod(UPLOAD_DIR, 0o333)
+try:
+    os.chmod(UPLOAD_DIR, 0o333)
+except:
+    pass  # 如果没有权限也继续运行
 
 
 class ReportSyncHandler(FileSystemEventHandler):
