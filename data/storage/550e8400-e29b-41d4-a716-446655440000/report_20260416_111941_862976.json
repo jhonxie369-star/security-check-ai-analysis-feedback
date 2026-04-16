@@ -1,0 +1,11 @@
+{
+  "scan_uuid": "550e8400-e29b-41d4-a716-446655440000",
+  "report_type": "statistics_only",
+  "timestamp": "2026-04-16T11:20:00",
+  "language": "java",
+  "vulnerability_statistics": {
+    "SQL注入": 5,
+    "XSS": 2,
+    "硬编码密钥": 3
+  }
+}
