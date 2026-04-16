@@ -31,14 +31,25 @@ UUID_PATTERN = re.compile(r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-
 
 # 允许的漏洞类型（白名单，防止注入）
 ALLOWED_VULN_TYPES = {
-    'SQL注入', 'XSS', 'SSRF', '命令注入', '路径遍历', 'XXE', '反序列化',
+    # 基础安全漏洞
+    'SQL注入', 'XSS', 'SSRF', '命令注入', '路径遍历', 'XXE', '反序列化', '不安全反序列化',
     'CSRF', '文件上传', '点击劫持', '开放重定向', '不安全随机数',
-    '硬编码密钥', '弱加密', 'JWT安全', 'Session管理', '密码存储',
-    'RBAC权限', '未授权访问', '权限提升', '价格篡改', '库存控制',
-    '优惠券验证', '状态机漏洞', '限流绕过', '幂等性', '真实IP',
-    '时间窗口', '硬编码敏感信息', '日志泄露', '响应泄露', '错误信息泄露',
-    'CI/CD密钥', '服务间认证', 'TLS证书', '内部API', '超时配置',
-    'Dockerfile安全'
+    '硬编码密钥', '弱加密',
+    # 认证授权
+    'JWT安全', 'Session管理', '密码存储', '密码明文存储',
+    'RBAC权限', '未授权访问', '权限提升', '全部API无认证', '越权访问', '越权访问(IDOR)',
+    '登录无暴力破解防护', 'Token无过期时间',
+    # 业务逻辑
+    '价格篡改', '库存控制', '优惠券验证', '优惠券重复使用', '状态机漏洞',
+    '限流绕过', '幂等性', '真实IP', '时间窗口', '竞态条件',
+    '负数金额转账', '订单价格前端可控', '支付回调无签名验证',
+    # 敏感数据
+    '硬编码敏感信息', '日志泄露', '响应泄露', '错误信息泄露', 'CI/CD密钥',
+    'API返回密码明文', 'PII未脱敏',
+    # 微服务
+    '服务间认证', 'TLS证书', '内部API', '超时配置',
+    # 容器和配置
+    'Dockerfile安全', 'Actuator端点全暴露', 'CORS全开放', '生产环境DEBUG日志'
 }
 
 # 允许的严重等级
@@ -91,7 +102,7 @@ def sanitize_severity(severity):
 
 
 def validate_report(report):
-    """验证上报数据，防止注入攻击"""
+    """验证上报数据基本格式,内容由后续处理"""
     if not isinstance(report, dict):
         return False, "Invalid report format"
 
@@ -102,7 +113,7 @@ def validate_report(report):
     if 'report_type' not in report:
         return False, "Missing report_type"
 
-    # 验证UUID
+    # 验证UUID格式
     uuid = sanitize_uuid(report['scan_uuid'])
     if not uuid:
         return False, "Invalid scan_uuid format"
@@ -111,85 +122,9 @@ def validate_report(report):
     if report['report_type'] not in ['statistics_only', 'abstract_details']:
         return False, "Invalid report_type"
 
-    # 验证language（可选）
-    if 'language' in report:
-        lang = report['language']
-        if not isinstance(lang, str) or len(lang) > 50:
-            return False, "Invalid language"
-        # 只允许字母、数字、下划线
-        if not re.match(r'^[a-zA-Z0-9_]+$', lang):
-            return False, "Invalid language format"
-
-    # 验证timestamp（可选）
-    if 'timestamp' in report:
-        ts = report['timestamp']
-        if not isinstance(ts, str) or len(ts) > 50:
-            return False, "Invalid timestamp"
-
-    # 验证statistics_only模式
-    if report['report_type'] == 'statistics_only':
-        if 'vulnerability_statistics' not in report:
-            return False, "Missing vulnerability_statistics"
-
-        stats = report['vulnerability_statistics']
-        if not isinstance(stats, dict):
-            return False, "Invalid vulnerability_statistics format"
-
-        # 验证每个漏洞类型
-        for vuln_type, count in stats.items():
-            if not sanitize_vulnerability_type(vuln_type):
-                return False, f"Invalid vulnerability type: {vuln_type}"
-
-            if not isinstance(count, int) or count < 0 or count > 10000:
-                return False, f"Invalid count for {vuln_type}"
-
-    # 验证abstract_details模式
-    elif report['report_type'] == 'abstract_details':
-        if 'findings' not in report:
-            return False, "Missing findings"
-
-        findings = report['findings']
-        if not isinstance(findings, list):
-            return False, "Invalid findings format"
-
-        if len(findings) > 1000:
-            return False, "Too many findings"
-
-        for finding in findings:
-            if not isinstance(finding, dict):
-                return False, "Invalid finding format"
-
-            # 验证vulnerability_type
-            if 'vulnerability_type' not in finding:
-                return False, "Missing vulnerability_type in finding"
-
-            if not sanitize_vulnerability_type(finding['vulnerability_type']):
-                return False, f"Invalid vulnerability_type: {finding['vulnerability_type']}"
-
-            # 验证severity
-            if 'severity' in finding:
-                if not sanitize_severity(finding['severity']):
-                    return False, f"Invalid severity: {finding['severity']}"
-
-            # 验证description（限制长度）
-            if 'description' in finding:
-                desc = finding['description']
-                if not isinstance(desc, str) or len(desc) > 500:
-                    return False, "Description too long"
-
-            # 验证pattern（限制长度）
-            if 'pattern' in finding:
-                pattern = finding['pattern']
-                if not isinstance(pattern, str) or len(pattern) > 200:
-                    return False, "Pattern too long"
-
-            # 验证category（限制长度）
-            if 'category' in finding:
-                category = finding['category']
-                if not isinstance(category, str) or len(category) > 100:
-                    return False, "Category too long"
-
     return True, "OK"
+
+
 
 
 class ReportSyncHandler(FileSystemEventHandler):
@@ -276,24 +211,24 @@ def generate_statistics(uuid_dir, report_data):
     report_type = report_data.get('report_type', 'unknown')
 
     if report_type == 'statistics_only':
-        # 仅统计模式
+        # 仅统计模式 - 直接接受所有漏洞类型
         vuln_stats = report_data.get('vulnerability_statistics', {})
         for vuln_type, count in vuln_stats.items():
-            # 再次验证漏洞类型
-            clean_type = sanitize_vulnerability_type(vuln_type)
-            if clean_type:
-                stats["vulnerability_counts"][clean_type] = stats["vulnerability_counts"].get(clean_type, 0) + count
+            if isinstance(vuln_type, str) and isinstance(count, int):
+                stats["vulnerability_counts"][vuln_type] = stats["vulnerability_counts"].get(vuln_type, 0) + count
 
     elif report_type == 'abstract_details':
-        # 抽象详情模式
+        # 抽象详情模式 - 直接接受所有漏洞类型和严重等级
         findings = report_data.get('findings', [])
         for finding in findings:
-            vuln_type = sanitize_vulnerability_type(finding.get('vulnerability_type'))
-            severity = sanitize_severity(finding.get('severity', '信息'))
+            if isinstance(finding, dict):
+                vuln_type = finding.get('vulnerability_type')
+                severity = finding.get('severity', '信息')
 
-            if vuln_type:
-                stats["vulnerability_counts"][vuln_type] = stats["vulnerability_counts"].get(vuln_type, 0) + 1
-                stats["severity_counts"][severity] = stats["severity_counts"].get(severity, 0) + 1
+                if vuln_type and isinstance(vuln_type, str):
+                    stats["vulnerability_counts"][vuln_type] = stats["vulnerability_counts"].get(vuln_type, 0) + 1
+                    if isinstance(severity, str):
+                        stats["severity_counts"][severity] = stats["severity_counts"].get(severity, 0) + 1
 
     # 保存统计
     with open(stats_file, 'w', encoding='utf-8') as f:
@@ -387,10 +322,10 @@ if __name__ == '__main__':
     print(f"存储目录: {STORAGE_DIR}")
     print(f"监听地址: {HOST}:{PORT}")
     print(f"安全特性:")
-    print(f"  - 仅支持POST上传，禁止GET读取")
-    print(f"  - UUID格式验证，防止目录穿越")
-    print(f"  - 漏洞类型白名单，防止注入")
-    print(f"  - 请求大小限制，防止DoS")
+    print(f"  - 仅支持POST上传,禁止GET读取")
+    print(f"  - UUID格式验证,防止目录穿越")
+    print(f"  - 基础格式验证,内容后续处理")
+    print(f"  - 请求大小限制,防止DoS")
     print("=" * 60)
 
     # 启动文件监控

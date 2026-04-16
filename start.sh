@@ -65,31 +65,40 @@ start() {
 
 # 停止服务
 stop() {
-    if ! check_status > /dev/null 2>&1; then
-        echo "服务未运行"
-        exit 0
+    # 先通过PID文件停止
+    if [ -f "$PID_FILE" ]; then
+        PID=$(cat "$PID_FILE")
+        if ps -p "$PID" > /dev/null 2>&1; then
+            echo "停止服务 (PID: $PID)..."
+            kill "$PID" 2>/dev/null
+
+            # 等待进程结束
+            for i in {1..5}; do
+                if ! ps -p "$PID" > /dev/null 2>&1; then
+                    break
+                fi
+                sleep 1
+            done
+
+            # 如果还没停止，强制kill
+            if ps -p "$PID" > /dev/null 2>&1; then
+                kill -9 "$PID" 2>/dev/null
+            fi
+        fi
+        rm -f "$PID_FILE"
     fi
 
-    PID=$(cat "$PID_FILE")
-    echo "停止服务 (PID: $PID)..."
+    # 查找所有report-receiver.py进程并杀死
+    PIDS=$(ps aux | grep "[p]ython3.*report-receiver.py" | awk '{print $2}')
+    if [ -n "$PIDS" ]; then
+        echo "发现残留进程，清理中..."
+        for pid in $PIDS; do
+            echo "  杀死进程: $pid"
+            kill -9 "$pid" 2>/dev/null
+        done
+    fi
 
-    kill "$PID"
-
-    # 等待进程结束
-    for i in {1..10}; do
-        if ! ps -p "$PID" > /dev/null 2>&1; then
-            echo "✓ 服务已停止"
-            rm -f "$PID_FILE"
-            exit 0
-        fi
-        sleep 1
-    done
-
-    # 如果还没停止，强制kill
-    echo "进程未响应，强制停止..."
-    kill -9 "$PID" 2>/dev/null
-    rm -f "$PID_FILE"
-    echo "✓ 服务已强制停止"
+    echo "✓ 服务已停止"
 }
 
 # 重启服务
