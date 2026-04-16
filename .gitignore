@@ -1,0 +1,7 @@
+data/upload/*.json
+data/storage/*/
+*.log
+*.pid
+__pycache__/
+*.pyc
+.DS_Store
