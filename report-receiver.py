@@ -252,8 +252,8 @@ class ReportHandler(BaseHTTPRequestHandler):
         try:
             # 限制请求体大小（防止DoS）
             content_length = int(self.headers.get('Content-Length', 0))
-            if content_length > 1024 * 1024:  # 1MB限制
-                self.send_error(413, "Request Entity Too Large")
+            if content_length > 2 * 1024 * 1024:  # 2MB限制
+                self.send_error(413, "Request too large (max 2MB). Consider using 'statistics_only' mode for large reports.")
                 return
 
             # 读取请求体
